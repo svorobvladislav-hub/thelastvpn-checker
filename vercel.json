@@ -1,0 +1,9 @@
+{
+  "rewrites": [
+    { "source": "/sub/:path*", "destination": "/api/sub" },
+    { "source": "/go/:path*", "destination": "/api/sub" },
+    { "source": "/app", "destination": "/api/sub" },
+    { "source": "/api/app/:path*", "destination": "/api/sub" },
+    { "source": "/assets/:path*", "destination": "/api/sub" }
+  ]
+}
