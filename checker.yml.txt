@@ -1,0 +1,75 @@
+name: The Last VPN 6-Shard Gigabit Checker
+
+on:
+  schedule:
+    # Полный 6-шардовый гигабитный поиск каждый час 24/7
+    - cron: '0 * * * *'
+  workflow_dispatch:
+
+concurrency:
+  group: thelastvpn-checker
+  cancel-in-progress: false
+
+jobs:
+  scan:
+    name: Gigabit Shard ${{ matrix.shard }}
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    strategy:
+      fail-fast: false
+      matrix:
+        shard: [0, 1, 2, 3, 4, 5]
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.11'
+      - run: pip install "requests[socks]>=2.31.0" "PySocks>=1.7.1" "urllib3>=2.0.0"
+      - uses: actions/cache@v4
+        with:
+          path: xray_bin
+          key: cores-linux-v1.14.8
+      - env:
+          TLV_CLOUD_RU: "1"
+          TLV_CF_SECRET: ${{ secrets.TLV_CF_SECRET }}
+        run: python3 ru_check_laptop.py --cloud-ru --shard ${{ matrix.shard }} --shards 6 --out shard_out
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: shard-${{ matrix.shard }}
+          path: shard_out/shard_${{ matrix.shard }}.json
+          retention-days: 1
+
+  merge-and-upload:
+    name: Merge + RU-Hop Check + 32MB Gigabit Bench
+    needs: scan
+    if: always()
+    runs-on: ubuntu-latest
+    timeout-minutes: 12
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.11'
+      - run: pip install "requests[socks]>=2.31.0" "PySocks>=1.7.1" "urllib3>=2.0.0"
+      - uses: actions/cache@v4
+        with:
+          path: xray_bin
+          key: cores-linux-v1.14.8
+      - uses: actions/cache@v4
+        with:
+          path: |
+            verified_pools.json
+            ru_source_stats.json
+          key: pool-cache-${{ github.run_id }}
+          restore-keys: |
+            pool-cache-
+      - uses: actions/download-artifact@v4
+        with:
+          path: shard_out
+          pattern: shard-*
+          merge-multiple: true
+      - env:
+          TLV_CLOUD_RU: "1"
+          TLV_CF_SECRET: ${{ secrets.TLV_CF_SECRET }}
+        run: python3 ru_check_laptop.py --cloud-ru --merge shard_out
