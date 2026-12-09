@@ -4420,18 +4420,17 @@ def is_ru_tspu_compatible(node: dict) -> bool:
         return False
     if sni and _TSPU_BAD_SNI_RE.search(sni):
         return False
-    if proto in ("vmess", "ss"):
+    # Для мобильного и домашнего интернета РФ (4G/4.5G/Wi-Fi под ТСПУ 2026) пропускаем СТРОГО VLESS Reality (TCP/gRPC/XHTTP)!
+    # UDP (Hysteria2/TUIC) и обычный TLS (Trojan/VLESS+TLS/WS) массово режутся мобильными операторами РФ (МТС/Мегафон/Билайн/Теле2).
+    if proto != "vless":
         return False
-    if proto == "vless":
-        if c.get("security") == "reality":
-            return True
-        # Обычный VLESS+WS без Reality в РФ почти всегда режется ТСПУ
-        if c.get("type") == "ws":
-            return False
-        return c.get("security") == "tls"
-    if proto in ("hysteria2", "tuic", "trojan"):
-        return True
-    return False
+    if c.get("security") != "reality":
+        return False
+    if c.get("type", "tcp") not in ("tcp", "grpc", "xhttp"):
+        return False
+    if len(str(c.get("pbk") or "")) < 32:
+        return False
+    return True
 
 
 def verify_node_via_ru_hop(node: dict, ru_hop_node: dict) -> bool:
@@ -4535,8 +4534,8 @@ def run_cloud_shard(shard_idx: int, total_shards: int, out_dir: str = "shard_out
 
     print(f"[SHARD {shard_idx}/{total_shards}] Старт гигабитного облачного сканирования (Linux, Batch ×48)...")
     # 1. RU-белые списки собирают шарды 0 и 1 (для запаса живых RU-мостов)
-    if shard_idx in (0, 1):
-        ru_slice = [s for i, s in enumerate(RU_WHITELIST_SOURCES) if i % 2 == shard_idx]
+    if shard_idx in (0, 1, 2):
+        ru_slice = [s for i, s in enumerate(RU_WHITELIST_SOURCES) if i % 3 == shard_idx]
         ru_raw, ru_seen = [], set()
         with concurrent.futures.ThreadPoolExecutor(max_workers=24) as ex:
             for _, nodes in ex.map(lambda it: fetch_source(it, allow_ru=True), ru_slice):
@@ -4617,7 +4616,7 @@ def run_cloud_shard(shard_idx: int, total_shards: int, out_dir: str = "shard_out
             if res is not None:
                 tcp_alive.append(res)
     random.shuffle(tcp_alive)
-    tcp_alive.sort(key=lambda n: (0 if n.get("_srcName") in ("tgproxypink_keys", "freevpnkeys_ru", "freevpnkeys_hy2", "vpnkeys_me_ru", "telegavpn_pages") else 1, 0 if n.get("protocol") in ("hysteria2", "tuic") else 1, 0 if n.get("_tier", 2) == 1 else 1, -get_source_priority(n.get("_srcName", ""))))
+    tcp_alive.sort(key=lambda n: (0 if n.get("_srcName") in ("tgproxypink_keys", "freevpnkeys_ru", "vpnkeys_me_ru", "telegavpn_pages") else 1, 0 if (n.get("cfg") or {}).get("flow") == "xtls-rprx-vision" else (1 if (n.get("cfg") or {}).get("type") in ("tcp", "grpc") else 2), 0 if n.get("_tier", 2) == 1 else 1, -get_source_priority(n.get("_srcName", ""))))
     if len(tcp_alive) > 5500:
         tcp_alive = tcp_alive[:5500]
 
@@ -4694,6 +4693,8 @@ def run_cloud_merge(shard_dir: str = "shard_out"):
             with open(sf, "r", encoding="utf-8") as f:
                 data = json.load(f)
             for n in (data.get("nodes") or []):
+                if not is_ru_tspu_compatible(n):
+                    continue
                 total_raw_nodes += 1
                 with STATE_LOCK:
                     _add_live_node_locked(n, allow_lower_speed=False)
