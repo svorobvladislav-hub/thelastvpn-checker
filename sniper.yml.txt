@@ -1,0 +1,39 @@
+name: The Last VPN 15-Min Top-Leader Sniper
+
+on:
+  schedule:
+    # Быстрый 90-секундный Снайпер каждые 15 минут: выкидывает просевших лидеров и ставит живого #2
+    - cron: '15,30,45 * * * *'
+  workflow_dispatch:
+
+concurrency:
+  group: thelastvpn-checker
+  cancel-in-progress: false
+
+jobs:
+  sniper:
+    name: 90s Gigabit Top-Leader Sniper
+    runs-on: ubuntu-latest
+    timeout-minutes: 6
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.11'
+      - run: pip install "requests[socks]>=2.31.0" "PySocks>=1.7.1" "urllib3>=2.0.0"
+      - uses: actions/cache@v4
+        with:
+          path: xray_bin
+          key: cores-linux-v1.14.8
+      - uses: actions/cache@v4
+        with:
+          path: |
+            verified_pools.json
+            ru_source_stats.json
+          key: pool-cache-sniper-${{ github.run_id }}
+          restore-keys: |
+            pool-cache-
+      - env:
+          TLV_CLOUD_RU: "1"
+          TLV_CF_SECRET: ${{ secrets.TLV_CF_SECRET }}
+        run: python3 ru_check_laptop.py --cloud-ru --sniper
